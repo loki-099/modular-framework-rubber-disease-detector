@@ -11,7 +11,9 @@ import 'services/detection_isolate.dart';
 import 'services/image_frame.dart';
 import 'services/video_detection_timeline.dart';
 import 'services/video_frame_extractor.dart';
+import 'theme/app_theme.dart';
 import 'widgets/detection_overlay.dart';
+import 'widgets/results_panel.dart';
 
 class VideoInferenceScreen extends StatefulWidget {
   const VideoInferenceScreen({
@@ -46,6 +48,7 @@ class _VideoInferenceScreenState extends State<VideoInferenceScreen>
   bool _cancelled = false;
   int _processed = 0;
   int _total = 0;
+  double _processingFps = 0;
 
   @override
   void initState() {
@@ -106,6 +109,7 @@ class _VideoInferenceScreenState extends State<VideoInferenceScreen>
   }
 
   Future<void> _runInference(VideoPlayerController controller) async {
+    final stopwatch = Stopwatch()..start();
     try {
       final activeDetector = await DetectionIsolate.start(
         config: effectiveModelConfig(widget.model, widget.settings),
@@ -131,6 +135,7 @@ class _VideoInferenceScreenState extends State<VideoInferenceScreen>
         _processingComplete = false;
         _processed = 0;
         _total = timestamps.length;
+        _processingFps = 0;
         _error = null;
       });
 
@@ -165,6 +170,10 @@ class _VideoInferenceScreenState extends State<VideoInferenceScreen>
             }
           }
           _processed++;
+          final elapsedSeconds = stopwatch.elapsedMilliseconds / 1000.0;
+          if (elapsedSeconds > 0) {
+            _processingFps = _processed / elapsedSeconds;
+          }
           if (mounted) setState(() {});
         }
       }
@@ -189,10 +198,23 @@ class _VideoInferenceScreenState extends State<VideoInferenceScreen>
         _error = 'Could not analyze the video: $error';
       });
     } finally {
+      stopwatch.stop();
       final activeDetector = _detector;
       _detector = null;
       await activeDetector?.dispose();
     }
+  }
+
+  Future<void> _stopPlayback(VideoPlayerController controller) async {
+    await controller.pause();
+    await controller.seekTo(Duration.zero);
+  }
+
+  String _formatDuration(Duration duration) {
+    final totalSeconds = duration.inSeconds.clamp(0, 359999);
+    final minutes = totalSeconds ~/ 60;
+    final seconds = totalSeconds % 60;
+    return '$minutes:${seconds.toString().padLeft(2, '0')}';
   }
 
   @override
@@ -201,7 +223,19 @@ class _VideoInferenceScreenState extends State<VideoInferenceScreen>
     final ready = controller != null && controller.value.isInitialized;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Video Detection')),
+      backgroundColor: const Color(0xFF0E1410),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF0E1410),
+        foregroundColor: Colors.white,
+        title: const Text(
+          'Video Detection',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
       body: SafeArea(
         child: _initializing
             ? _buildLoading()
@@ -217,9 +251,9 @@ class _VideoInferenceScreenState extends State<VideoInferenceScreen>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CircularProgressIndicator(),
+          CircularProgressIndicator(color: Colors.white),
           SizedBox(height: 16),
-          Text('Preparing video...'),
+          Text('Preparing video...', style: TextStyle(color: Colors.white)),
         ],
       ),
     );
@@ -232,6 +266,7 @@ class _VideoInferenceScreenState extends State<VideoInferenceScreen>
         child: Text(
           _error ?? 'Could not open the video.',
           textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white),
         ),
       ),
     );
@@ -241,9 +276,37 @@ class _VideoInferenceScreenState extends State<VideoInferenceScreen>
     return Column(
       children: [
         Expanded(child: _buildVideo(controller)),
-        if (_error != null) _buildErrorBanner(),
-        if (_processing) _buildProgress(),
-        _buildControls(controller),
+        Container(
+          color: AppTheme.canvasLight,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_error != null) _buildErrorBanner(),
+              if (_processing) _buildProgress(),
+              _buildControls(controller),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: ValueListenableBuilder<VideoPlayerValue>(
+                  valueListenable: controller,
+                  builder: (context, value, child) {
+                    final result = _timeline.resultAt(value.position);
+                    return ResultsPanel(
+                      model: widget.model,
+                      acceleratorLabel: widget.settings.accelerator.label,
+                      result: result,
+                      fps: _processingFps > 0 ? _processingFps : null,
+                      fpsLabel: 'Proc FPS',
+                      compact: true,
+                      emptyMessage: _processing
+                          ? 'Analyzing video frames...'
+                          : 'No frame detections available at this position.',
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -255,7 +318,7 @@ class _VideoInferenceScreenState extends State<VideoInferenceScreen>
         : 16 / 9;
 
     return Container(
-      color: Colors.black,
+      color: const Color(0xFF0E1410),
       child: Center(
         child: AspectRatio(
           aspectRatio: ratio,
@@ -286,17 +349,23 @@ class _VideoInferenceScreenState extends State<VideoInferenceScreen>
 
   Widget _buildErrorBanner() {
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: Colors.orange.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(12),
+        color: AppTheme.warningBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.warningBorder),
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, color: Colors.orange),
+          const Icon(Icons.error_outline, color: AppTheme.warningFg, size: 18),
           const SizedBox(width: 8),
-          Expanded(child: Text(_error!)),
+          Expanded(
+            child: Text(
+              _error!,
+              style: const TextStyle(fontSize: 12, color: AppTheme.warningFg),
+            ),
+          ),
         ],
       ),
     );
@@ -304,17 +373,26 @@ class _VideoInferenceScreenState extends State<VideoInferenceScreen>
 
   Widget _buildProgress() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LinearProgressIndicator(
-            value: _total == 0 ? null : _processed / _total,
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              minHeight: 6,
+              value: _total == 0 ? null : _processed / _total,
+            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
-            'Analyzing frames $_processed / $_total',
+            'Analyzing frames $_processed / $_total'
+            '${_processingFps > 0 ? '  ·  ${_processingFps.toStringAsFixed(1)} FPS' : ''}',
             textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              fontFeatures: kTabularFigures,
+              color: AppTheme.inkMuted,
+            ),
           ),
         ],
       ),
@@ -322,41 +400,97 @@ class _VideoInferenceScreenState extends State<VideoInferenceScreen>
   }
 
   Widget _buildControls(VideoPlayerController controller) {
+    final canControl = !_processing && _processingComplete && _error == null;
+
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        children: [
-          ValueListenableBuilder<VideoPlayerValue>(
-            valueListenable: controller,
-            builder: (context, value, child) {
-              final playing = value.isPlaying;
-              final canControl =
-                  !_processing && _processingComplete && _error == null;
-              return IconButton.filled(
-                onPressed: canControl
-                    ? () {
-                        if (playing) {
-                          unawaited(controller.pause());
-                        } else {
-                          unawaited(controller.play());
-                        }
-                      }
-                    : null,
-                icon: Icon(playing ? Icons.pause : Icons.play_arrow),
-                tooltip: playing ? 'Pause' : 'Play',
-              );
-            },
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              _statusText(),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (_processingComplete) const Icon(Icons.loop, size: 20),
-        ],
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+      child: ValueListenableBuilder<VideoPlayerValue>(
+        valueListenable: controller,
+        builder: (context, value, child) {
+          final playing = value.isPlaying;
+          final durationMs = math.max(1, value.duration.inMilliseconds);
+          final positionMs = value.position.inMilliseconds.clamp(0, durationMs);
+
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    _formatDuration(value.position),
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontFeatures: kTabularFigures,
+                      color: AppTheme.inkMuted,
+                    ),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      value: positionMs.toDouble(),
+                      min: 0,
+                      max: durationMs.toDouble(),
+                      onChanged: canControl
+                          ? (ms) => unawaited(
+                              controller.seekTo(
+                                Duration(milliseconds: ms.round()),
+                              ),
+                            )
+                          : null,
+                    ),
+                  ),
+                  Text(
+                    _formatDuration(value.duration),
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      fontFeatures: kTabularFigures,
+                      color: AppTheme.inkMuted,
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  IconButton.filled(
+                    onPressed: canControl
+                        ? () {
+                            if (playing) {
+                              unawaited(controller.pause());
+                            } else {
+                              unawaited(controller.play());
+                            }
+                          }
+                        : null,
+                    icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+                    tooltip: playing ? 'Pause' : 'Play',
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.outlined(
+                    onPressed: canControl
+                        ? () => unawaited(_stopPlayback(controller))
+                        : null,
+                    icon: const Icon(Icons.stop),
+                    tooltip: 'Stop',
+                    style: IconButton.styleFrom(
+                      side: const BorderSide(color: AppTheme.borderLight),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      _statusText(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppTheme.inkMuted,
+                        fontFeatures: kTabularFigures,
+                      ),
+                    ),
+                  ),
+                  if (_processingComplete)
+                    const Icon(Icons.loop, size: 18, color: AppTheme.inkMuted),
+                ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -365,7 +499,7 @@ class _VideoInferenceScreenState extends State<VideoInferenceScreen>
     if (_processing) return 'Analyzing frames $_processed / $_total';
     if (_error != null) return 'Analysis failed';
     if (_processingComplete) {
-      return '${_timeline.frames.length} frames analyzed | Looping';
+      return '${_timeline.frames.length} frames analyzed';
     }
     return 'Preparing video...';
   }

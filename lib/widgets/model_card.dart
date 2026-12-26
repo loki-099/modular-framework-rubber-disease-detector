@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/model_config.dart';
+import '../theme/app_theme.dart';
 
 class ModelCard extends StatelessWidget {
   const ModelCard({
@@ -18,30 +19,51 @@ class ModelCard extends StatelessWidget {
   final VoidCallback onOpenLibrary;
   final VoidCallback onOpenSettings;
 
+  bool _isFp32(ModelConfig config) =>
+      config.inputType.toLowerCase() == 'float32' &&
+      config.outputType.toLowerCase() == 'float32';
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final current = model;
+    final fp32 = current == null ? true : _isFp32(current);
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colorScheme.outlineVariant),
+        color: AppTheme.surfaceLight,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: current == null
+              ? AppTheme.borderLight
+              : AppTheme.forestPrimary.withValues(alpha: 0.35),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                current == null
-                    ? Icons.model_training_outlined
-                    : Icons.check_circle_outline,
-                color: current == null
-                    ? colorScheme.onSurfaceVariant
-                    : colorScheme.primary,
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: current == null
+                      ? AppTheme.surfaceSubtle
+                      : AppTheme.forestContainer,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  current == null
+                      ? Icons.model_training_outlined
+                      : Icons.check_circle_outline,
+                  size: 20,
+                  color: current == null
+                      ? colorScheme.onSurfaceVariant
+                      : AppTheme.forestPrimary,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -50,7 +72,10 @@ class ModelCard extends StatelessWidget {
                   children: [
                     Text(
                       'Detection model',
-                      style: Theme.of(context).textTheme.titleMedium,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -59,59 +84,79 @@ class ModelCard extends StatelessWidget {
                           : current.displayName,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(color: colorScheme.onSurfaceVariant),
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: current == null
+                            ? colorScheme.onSurfaceVariant
+                            : colorScheme.onSurface,
+                      ),
                     ),
                   ],
                 ),
               ),
               if (loading)
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                const Padding(
+                  padding: EdgeInsets.only(left: 8, top: 4),
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
                 ),
             ],
           ),
           if (current != null) ...[
             const SizedBox(height: 10),
             Wrap(
-              spacing: 8,
+              spacing: 6,
               runSpacing: 6,
               children: [
-                _Chip(
+                _SpecTag(
                   label:
                       '${current.inputWidth}x${current.inputHeight} '
                       '${current.inputLayoutLabel}',
                 ),
-                _Chip(label: current.headLabel),
-                _Chip(label: acceleratorLabel),
-                _Chip(
+                _SpecTag(label: current.headLabel),
+                _SpecTag(label: acceleratorLabel, emphasized: true),
+                _SpecTag(
+                  label: fp32
+                      ? 'FP32'
+                      : '${current.inputType}/${current.outputType}',
+                  warning: !fp32,
+                ),
+                _SpecTag(
                   label: current.labels.isEmpty
                       ? 'No labels'
                       : '${current.labels.length} labels',
                 ),
-                if (current.metadataFound) const _Chip(label: 'metadata'),
+                if (current.metadataFound) const _SpecTag(label: 'metadata'),
               ],
             ),
           ],
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
             children: [
-              FilledButton.tonalIcon(
-                onPressed: loading ? null : onOpenLibrary,
-                icon: const Icon(Icons.library_books_outlined, size: 18),
-                label: Text(
-                  current == null ? 'Model library' : 'Manage library',
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: loading ? null : onOpenLibrary,
+                  icon: const Icon(Icons.library_books_outlined, size: 18),
+                  label: Text(
+                    current == null ? 'Model library' : 'Manage library',
+                  ),
                 ),
               ),
-              IconButton(
+              const SizedBox(width: 8),
+              IconButton.outlined(
                 onPressed: onOpenSettings,
-                icon: const Icon(Icons.tune),
+                icon: const Icon(Icons.tune, size: 20),
                 tooltip: 'Detection settings',
+                style: IconButton.styleFrom(
+                  side: const BorderSide(color: AppTheme.borderLight),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  minimumSize: const Size(44, 44),
+                ),
               ),
             ],
           ),
@@ -121,20 +166,50 @@ class ModelCard extends StatelessWidget {
   }
 }
 
-class _Chip extends StatelessWidget {
-  const _Chip({required this.label});
+class _SpecTag extends StatelessWidget {
+  const _SpecTag({
+    required this.label,
+    this.emphasized = false,
+    this.warning = false,
+  });
 
   final String label;
+  final bool emphasized;
+  final bool warning;
 
   @override
   Widget build(BuildContext context) {
+    final bg = warning
+        ? AppTheme.warningBg
+        : emphasized
+        ? AppTheme.forestContainer
+        : AppTheme.surfaceSubtle;
+    final border = warning
+        ? AppTheme.warningBorder
+        : emphasized
+        ? AppTheme.forestPrimary.withValues(alpha: 0.25)
+        : AppTheme.borderLight;
+    final fg = warning
+        ? AppTheme.warningFg
+        : emphasized
+        ? AppTheme.onForestContainer
+        : AppTheme.inkPrimary;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: bg,
         borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: border),
       ),
-      child: Text(label, style: Theme.of(context).textTheme.labelSmall),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: fg,
+          fontWeight: FontWeight.w600,
+          fontFeatures: kTabularFigures,
+        ),
+      ),
     );
   }
 }

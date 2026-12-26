@@ -11,9 +11,12 @@ import 'services/detection_decoder.dart';
 import 'services/detection_isolate.dart';
 import 'services/image_frame.dart';
 import 'services/model_repository.dart';
+import 'theme/app_theme.dart';
+import 'uav_stream_screen.dart';
 import 'video_inference_screen.dart';
 import 'widgets/detection_overlay.dart';
 import 'widgets/model_card.dart';
+import 'widgets/results_panel.dart';
 import 'widgets/settings_dialog.dart';
 
 void main() {
@@ -26,10 +29,9 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'LiteRT Test',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
-      ),
+      title: 'Rubber Leaf Detector',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light(),
       home: const HomeScreen(),
     );
   }
@@ -291,6 +293,25 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _openUavStream() async {
+    if (_runningInference) return;
+    await _resetDetector();
+    if (!mounted) return;
+    final switchToCamera = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (routeContext) => UavStreamScreen(
+          model: _model,
+          settings: _settings,
+          onOpenLocalCamera: () => Navigator.of(routeContext).pop(true),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (switchToCamera == true) {
+      await _openCamera();
+    }
+  }
+
   void _showError(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -299,16 +320,21 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
     return Scaffold(
       appBar: AppBar(
-        title: const Text('LiteRT Test'),
-        backgroundColor: colorScheme.inversePrimary,
+        title: const Text('Rubber Leaf Detector'),
+        actions: [
+          IconButton(
+            onPressed: _runningInference ? null : _openSettings,
+            icon: const Icon(Icons.tune),
+            tooltip: 'Settings',
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -319,53 +345,77 @@ class _HomeScreenState extends State<HomeScreen> {
                 onOpenLibrary: _openModelLibrary,
                 onOpenSettings: _openSettings,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
+              _buildSourceGrid(context),
+              const SizedBox(height: 14),
               AspectRatio(aspectRatio: 4 / 3, child: _buildPreview(context)),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _runningInference ? null : _openCamera,
-                icon: const Icon(Icons.camera_alt),
-                label: const Text('Live Camera Feed'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(56),
-                ),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _isPicking || _runningInference
-                    ? null
-                    : _pickFromGallery,
-                icon: _isPicking && !_pickingVideo
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.photo_library),
-                label: const Text('Upload from Gallery'),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(56),
-                ),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _isPicking || _runningInference ? null : _pickVideo,
-                icon: _pickingVideo
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.video_library),
-                label: const Text('Detect in Video'),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(56),
-                ),
+              const SizedBox(height: 14),
+              ResultsPanel(
+                model: _model,
+                acceleratorLabel: _settings.accelerator.label,
+                result: _imageResult,
+                emptyMessage: _selectedImage == null
+                    ? 'Select an image, video, or live feed to inspect leaflet detections.'
+                    : 'Run inference with an active model to see per-class counts.',
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildSourceGrid(BuildContext context) {
+    final busy = _isPicking || _runningInference;
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _SourceTile(
+                icon: Icons.flight_takeoff,
+                label: 'Live UAV Stream',
+                subtitle: 'DJI MSDKv5',
+                primary: true,
+                onTap: _runningInference ? null : _openUavStream,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _SourceTile(
+                icon: Icons.camera_alt_outlined,
+                label: 'Live Camera Feed',
+                subtitle: 'Local test',
+                onTap: _runningInference ? null : _openCamera,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _SourceTile(
+                icon: Icons.photo_library_outlined,
+                label: 'Upload from Gallery',
+                subtitle: 'Single image',
+                loading: _isPicking && !_pickingVideo,
+                onTap: busy ? null : _pickFromGallery,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _SourceTile(
+                icon: Icons.video_library_outlined,
+                label: 'Detect in Video',
+                subtitle: 'Recorded clip',
+                loading: _pickingVideo,
+                onTap: busy ? null : _pickVideo,
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -377,29 +427,50 @@ class _HomeScreenState extends State<HomeScreen> {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colorScheme.outlineVariant),
+        color: image == null ? AppTheme.surfaceLight : const Color(0xFF101512),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderLight),
       ),
       child: Stack(
         fit: StackFit.expand,
         children: [
           if (image == null)
             Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.image_outlined,
-                    size: 64,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'No image selected',
-                    style: TextStyle(color: colorScheme.onSurfaceVariant),
-                  ),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: AppTheme.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.image_outlined,
+                        size: 28,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'No image selected',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Upload a rubber leaf photo or capture one from the camera.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             )
           else
@@ -409,7 +480,7 @@ class _HomeScreenState extends State<HomeScreen> {
               errorBuilder: (context, error, stackTrace) => Center(
                 child: Text(
                   'Could not load the selected image',
-                  style: TextStyle(color: colorScheme.onSurfaceVariant),
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.8)),
                 ),
               ),
             ),
@@ -423,14 +494,13 @@ class _HomeScreenState extends State<HomeScreen> {
               fit: BoxFit.contain,
             ),
           if (image != null)
-            Positioned(top: 8, left: 8, right: 8, child: _buildImageStatus()),
+            Positioned(top: 10, left: 10, right: 10, child: _buildImageStatus()),
         ],
       ),
     );
   }
 
   Widget _buildImageStatus() {
-    final result = _imageResult;
     final String text;
     final IconData icon;
     final Color color;
@@ -442,25 +512,21 @@ class _HomeScreenState extends State<HomeScreen> {
     } else if (_inferenceError != null) {
       text = _inferenceError!;
       icon = Icons.error_outline;
-      color = Colors.orangeAccent;
+      color = Colors.amberAccent;
     } else if (_model == null) {
       text = 'Select a model to run detection on this image.';
       icon = Icons.info_outline;
-      color = Colors.white;
-    } else if (result != null) {
-      final inferenceMs = (result.inferenceMicros / 1000).toStringAsFixed(1);
-      text = '${result.detections.length} objects  |  $inferenceMs ms';
-      icon = Icons.radar;
       color = Colors.white;
     } else {
       return const SizedBox.shrink();
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(8),
+        color: AppTheme.hudSurface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.hudBorder),
       ),
       child: Row(
         children: [
@@ -485,6 +551,106 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SourceTile extends StatelessWidget {
+  const _SourceTile({
+    required this.icon,
+    required this.label,
+    required this.subtitle,
+    required this.onTap,
+    this.primary = false,
+    this.loading = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final String subtitle;
+  final VoidCallback? onTap;
+  final bool primary;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final disabled = onTap == null;
+    final bg = primary ? AppTheme.forestPrimary : AppTheme.surfaceLight;
+    final border = primary ? AppTheme.forestPrimary : AppTheme.borderLight;
+    final fg = primary ? Colors.white : AppTheme.inkPrimary;
+    final muted = primary
+        ? Colors.white.withValues(alpha: 0.78)
+        : AppTheme.inkMuted;
+
+    return Material(
+      color: disabled ? bg.withValues(alpha: 0.65) : bg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: primary
+                      ? Colors.white.withValues(alpha: 0.16)
+                      : AppTheme.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Center(
+                  child: loading
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: fg,
+                          ),
+                        )
+                      : Icon(
+                          icon,
+                          size: 19,
+                          color: primary ? Colors.white : AppTheme.forestPrimary,
+                        ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: fg,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: muted, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

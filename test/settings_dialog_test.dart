@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:litert_test/models/model_config.dart';
+import 'package:litert_test/theme/app_theme.dart';
 import 'package:litert_test/widgets/settings_dialog.dart';
 
 void main() {
-  testWidgets('settings dialog exposes and saves accelerator choices', (
+  testWidgets('settings dialog exposes core controls, collapsible advanced, and saves accelerator', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 640);
@@ -17,6 +18,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.light(),
         home: Scaffold(
           body: Builder(
             builder: (context) => FilledButton(
@@ -40,6 +42,7 @@ void main() {
 
     expect(find.text('Inference accelerator'), findsOneWidget);
     expect(find.text('XNNPACK (CPU optimized)'), findsOneWidget);
+    expect(find.text('Advanced'), findsOneWidget);
 
     await tester.tap(find.byType(DropdownButtonFormField<DetectorAccelerator>));
     await tester.pumpAndSettle();

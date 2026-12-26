@@ -7,6 +7,7 @@ import 'package:flutter_litert/flutter_litert.dart';
 import 'models/model_config.dart';
 import 'services/detection_decoder.dart';
 import 'services/detection_isolate.dart';
+import 'theme/app_theme.dart';
 import 'widgets/detection_overlay.dart';
 
 class CameraScreen extends StatefulWidget {
@@ -278,7 +279,42 @@ class _CameraScreenState extends State<CameraScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Live Camera Feed')),
+      backgroundColor: const Color(0xFF0E1410),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF0E1410),
+        foregroundColor: Colors.white,
+        title: const Text(
+          'Live Camera Feed',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppTheme.hudSurface,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: AppTheme.hudBorder),
+                ),
+                child: Text(
+                  widget.settings.accelerator.label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
       body: _buildBody(),
     );
   }
@@ -291,9 +327,17 @@ class _CameraScreenState extends State<CameraScreen>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.no_photography_outlined, size: 56),
+              const Icon(
+                Icons.no_photography_outlined,
+                size: 52,
+                color: Colors.white70,
+              ),
               const SizedBox(height: 12),
-              Text(_errorMessage!, textAlign: TextAlign.center),
+              Text(
+                _errorMessage!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white),
+              ),
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: _initializeCamera,
@@ -309,7 +353,9 @@ class _CameraScreenState extends State<CameraScreen>
     final controller = _controller;
     final initializeFuture = _initializeControllerFuture;
     if (controller == null || initializeFuture == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: CircularProgressIndicator(color: Colors.white),
+      );
     }
 
     return FutureBuilder<void>(
@@ -317,7 +363,9 @@ class _CameraScreenState extends State<CameraScreen>
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting ||
             !controller.value.isInitialized) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(
+            child: CircularProgressIndicator(color: Colors.white),
+          );
         }
 
         return Stack(
@@ -352,17 +400,30 @@ class _CameraScreenState extends State<CameraScreen>
               child: SafeArea(
                 top: false,
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: FloatingActionButton.large(
-                    onPressed: _isCapturing ? null : _takePicture,
-                    tooltip: 'Take picture',
-                    child: _isCapturing
-                        ? const SizedBox(
-                            width: 28,
-                            height: 28,
-                            child: CircularProgressIndicator(strokeWidth: 3),
-                          )
-                        : const Icon(Icons.camera),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if ((_result?.detections.length ?? 0) > 0) ...[
+                        _buildLiveClassStrip(),
+                        const SizedBox(height: 12),
+                      ],
+                      FloatingActionButton.large(
+                        backgroundColor: Colors.white,
+                        foregroundColor: AppTheme.forestPrimary,
+                        onPressed: _isCapturing ? null : _takePicture,
+                        tooltip: 'Take picture',
+                        child: _isCapturing
+                            ? const SizedBox(
+                                width: 28,
+                                height: 28,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 3,
+                                ),
+                              )
+                            : const Icon(Icons.camera_alt),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -370,6 +431,60 @@ class _CameraScreenState extends State<CameraScreen>
           ],
         );
       },
+    );
+  }
+
+  Widget _buildLiveClassStrip() {
+    final result = _result;
+    if (result == null || result.detections.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final tally = <int, int>{};
+    for (final d in result.detections) {
+      tally[d.cls] = (tally[d.cls] ?? 0) + 1;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppTheme.hudSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.hudBorder),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        alignment: WrapAlignment.center,
+        children: [
+          for (final entry in tally.entries)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: AppTheme.colorForClass(
+                      entry.key,
+                      widget.model?.labelFor(entry.key) ?? '${entry.key}',
+                    ),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  '${widget.model?.labelFor(entry.key) ?? entry.key}: ${entry.value}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: kTabularFigures,
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 
@@ -393,8 +508,8 @@ class _CameraScreenState extends State<CameraScreen>
     final model = widget.model;
     final result = _result;
     final inferenceMs = result == null
-        ? null
-        : (result.inferenceMicros / 1000).toStringAsFixed(1);
+        ? '—'
+        : '${(result.inferenceMicros / 1000).toStringAsFixed(1)} ms';
 
     final String text;
     if (model == null) {
@@ -407,21 +522,24 @@ class _CameraScreenState extends State<CameraScreen>
       text = 'Starting live detection...';
     } else {
       text =
-          '${model.displayName}  |  FPS $_fps  |  $inferenceMs ms  |  '
+          '${model.displayName}  ·  $_fps FPS  ·  $inferenceMs  ·  '
           '${result?.detections.length ?? 0} objects';
     }
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(8),
+        color: AppTheme.hudSurface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.hudBorder),
       ),
       child: Row(
         children: [
           Icon(
             _detectorError == null ? Icons.radar : Icons.error_outline,
-            color: _detectorError == null ? Colors.white : Colors.orangeAccent,
+            color: _detectorError == null
+                ? const Color(0xFF7CD99E)
+                : Colors.amberAccent,
             size: 18,
           ),
           const SizedBox(width: 8),
@@ -430,7 +548,11 @@ class _CameraScreenState extends State<CameraScreen>
               text,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 12),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontFeatures: kTabularFigures,
+              ),
             ),
           ),
         ],

@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_litert/flutter_litert.dart';
 
+import '../theme/app_theme.dart';
+
 class DetectionOverlay extends StatelessWidget {
   const DetectionOverlay({
     super.key,
@@ -76,57 +78,71 @@ class _DetectionPainter extends CustomPainter {
       final topLeft = transform.map(box[0], box[1]);
       final bottomRight = transform.map(box[2], box[3]);
       final rect = Rect.fromPoints(topLeft, bottomRight);
-      final color = Colors.primaries[detection.cls % Colors.primaries.length];
-      final stroke = transform.scaleLength(2).clamp(1.5, 4.0).toDouble();
-      canvas.drawRect(
-        rect,
+      final className = _className(detection.cls);
+      final color = AppTheme.colorForClass(detection.cls, className);
+      final stroke = transform.scaleLength(2).clamp(1.75, 3.25).toDouble();
+      final boxRRect = RRect.fromRectAndRadius(rect, const Radius.circular(4));
+
+      canvas.drawRRect(
+        boxRRect,
+        Paint()
+          ..color = color.withValues(alpha: 0.08)
+          ..style = PaintingStyle.fill,
+      );
+      canvas.drawRRect(
+        boxRRect,
         Paint()
           ..color = color
           ..style = PaintingStyle.stroke
           ..strokeWidth = stroke,
       );
 
-      final label = _labelFor(detection);
+      final label = _labelFor(detection, className);
       final textPainter = TextPainter(
         text: TextSpan(
           text: label,
           style: const TextStyle(
             color: Colors.white,
-            fontSize: 12,
+            fontSize: 11.5,
             fontWeight: FontWeight.w600,
+            fontFeatures: kTabularFigures,
           ),
         ),
         textDirection: TextDirection.ltr,
         maxLines: 1,
-      )..layout(maxWidth: size.width);
+      )..layout(maxWidth: math.max(0.0, size.width - 12));
       final labelWidth = textPainter.width + 10;
-      final labelHeight = textPainter.height + 4;
-      final labelTop = (rect.top - labelHeight)
-          .clamp(0.0, size.height)
-          .toDouble();
-      final labelLeft = rect.left
-          .clamp(0.0, size.width - labelWidth)
-          .toDouble();
+      final labelHeight = textPainter.height + 5;
+      final preferredTop = rect.top - labelHeight - 2;
+      final labelTop = preferredTop >= 0
+          ? preferredTop
+          : rect.top.clamp(0.0, math.max(0.0, size.height - labelHeight));
+      final maxLeft = math.max(0.0, size.width - labelWidth);
+      final labelLeft = rect.left.clamp(0.0, maxLeft).toDouble();
       final labelRect = Rect.fromLTWH(
         labelLeft,
-        labelTop,
+        labelTop.toDouble(),
         labelWidth,
         labelHeight,
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(labelRect, const Radius.circular(4)),
-        Paint()..color = color.withValues(alpha: 0.9),
+        Paint()..color = color.withValues(alpha: 0.94),
       );
-      textPainter.paint(canvas, Offset(labelLeft + 5, labelTop + 2));
+      textPainter.paint(canvas, Offset(labelLeft + 5, labelTop + 2.5));
     }
   }
 
-  String _labelFor(Detection detection) {
-    final label = detection.cls >= 0 && detection.cls < labels.length
-        ? labels[detection.cls]
-        : '${detection.cls}';
+  String _className(int classId) {
+    if (classId >= 0 && classId < labels.length) {
+      return labels[classId];
+    }
+    return '$classId';
+  }
+
+  String _labelFor(Detection detection, String className) {
     final percent = (detection.score * 100).clamp(0, 100).toStringAsFixed(0);
-    return '$label $percent%';
+    return '$className $percent%';
   }
 
   @override
